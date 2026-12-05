@@ -452,7 +452,7 @@ function weekBar(){
     const st=ps.map(pStatus);const c=st.includes('pending')?'var(--gold)':st.includes('won')?'var(--green)':'var(--red)';return `<i style="background:${c}"></i>`};
   return `<div class="row" style="margin:6px 0 0"><select data-u="season">${SEASONS.map(s=>`<option ${s===UI.season?'selected':''}>${s}</option>`).join('')}</select>
   <b>${WK[UI.week].l}</b></div>
-  <div class="chips">${WEEKS.map(w=>`<button class="chip ${w.k===UI.week?'on':''}" data-a="setWeek" data-w="${w.k}">${w.s}${dots(w.k)}</button>`).join('')}</div>`;
+  <div class="chips">${WEEKS.filter(w=>w.k!=='turkey'||w.k===UI.week||S.parlays.some(p=>p.season===UI.season&&p.week==='turkey')||gamesFor(UI.season,'turkey').length).map(w=>`<button class="chip ${w.k===UI.week?'on':''}" data-a="setWeek" data-w="${w.k}">${w.s}${dots(w.k)}</button>`).join('')}</div>`;
 }
 function groupChips(cur,action){return `<div class="row" style="margin:6px 0">${S.groups.map(g=>`<button class="chip ${g.id===cur?'on':''}" data-a="${action}" data-g="${g.id}">${esc(g.name)}</button>`).join('')}</div>`}
 
