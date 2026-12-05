@@ -308,7 +308,8 @@ function loadUI(){
   try{const t=localStorage.getItem(UIKEY);if(t)UI=Object.assign(UI,JSON.parse(t));UI.pk=Object.assign({},PK_DEFAULT,UI.pk);UI.sp=Object.assign({},SP_DEFAULT,UI.sp||{});UI.pf=Object.assign({},PF_DEFAULT,UI.pf||{});
     /* one-time move for devices that remember an older week or the retired Thanksgiving tab */
     if(UI.uiv!==2){UI.uiv=2;UI.week='w13';UI.season='2026-27';if(UI.tab==='tg')UI.tab='week'}
-    if(UI.tab==='tg')UI.tab='week'}catch(e){}
+    if(UI.tab==='tg')UI.tab='week';
+    if(UI.week==='turkey'&&UI.season==='2026-27')UI.week='w13'}catch(e){}
 }
 function saveUI(){try{localStorage.setItem(UIKEY,JSON.stringify(UI))}catch(e){}}
 function commit(){save();render()}
