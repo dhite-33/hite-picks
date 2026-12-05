@@ -304,8 +304,11 @@ const PK_DEFAULT={group:'grandpa',stake:30,onlySafe:false,min3:90,max3:200,min4:
 const PF_DEFAULT={game:'',team:'',player:'',market:'recyds',plus:false};
 const SP_DEFAULT={stake:30,onlySafe:false,min2:90,max2:200,min3:90,max3:200};
 function loadUI(){
-  UI={tab:'week',season:'2026-27',week:'w12',slipGroup:'grandpa',pk:{...PK_DEFAULT},sp:{...SP_DEFAULT},pf:{...PF_DEFAULT}};
-  try{const t=localStorage.getItem(UIKEY);if(t)UI=Object.assign(UI,JSON.parse(t));UI.pk=Object.assign({},PK_DEFAULT,UI.pk);UI.sp=Object.assign({},SP_DEFAULT,UI.sp||{});UI.pf=Object.assign({},PF_DEFAULT,UI.pf||{})}catch(e){}
+  UI={tab:'week',season:'2026-27',week:'w13',slipGroup:'grandpa',pk:{...PK_DEFAULT},sp:{...SP_DEFAULT},pf:{...PF_DEFAULT},uiv:2};
+  try{const t=localStorage.getItem(UIKEY);if(t)UI=Object.assign(UI,JSON.parse(t));UI.pk=Object.assign({},PK_DEFAULT,UI.pk);UI.sp=Object.assign({},SP_DEFAULT,UI.sp||{});UI.pf=Object.assign({},PF_DEFAULT,UI.pf||{});
+    /* one-time move for devices that remember an older week or the retired Thanksgiving tab */
+    if(UI.uiv!==2){UI.uiv=2;UI.week='w13';UI.season='2026-27';if(UI.tab==='tg')UI.tab='week'}
+    if(UI.tab==='tg')UI.tab='week'}catch(e){}
 }
 function saveUI(){try{localStorage.setItem(UIKEY,JSON.stringify(UI))}catch(e){}}
 function commit(){save();render()}
@@ -477,7 +480,7 @@ function parlayCard(p,i,g){
   const pay=pPayout(p);
   let body='';
   if(legacy){
-    body=`<div class="note small">Imported from the sheet${p.legacy&&p.legacy.bet?` · ${p.legacy.won==null?'?':p.legacy.won} of ${p.legacy.bet} games hit`:''}. Picks weren't tracked then. Set the result below.</div>
+    body=`<div class="note small">${p.tg?'Thanksgiving Day ticket placed at the casino. The picks weren\'t entered here, only the result.':`Imported from the sheet${p.legacy&&p.legacy.bet?` · ${p.legacy.won==null?'?':p.legacy.won} of ${p.legacy.bet} games hit`:''}. Picks weren't tracked then. Set the result below.`}</div>
     <div class="row"><button class="btn sm ${st==='won'?'primary':''}" data-a="setManual" data-p="${p.id}" data-v="won">Won</button>
     <button class="btn sm ${st==='lost'?'primary':''}" data-a="setManual" data-p="${p.id}" data-v="lost">Lost</button>
     <button class="btn sm" data-a="setManual" data-p="${p.id}" data-v="">Open</button>
@@ -736,7 +739,7 @@ function viewSlip(){
    (ps.length?`<div class="row"><button class="btn primary" data-a="copySlip">Copy as text</button></div>`:'');
 }
 const VIEWS={week:viewWeek,'h-grandpa':()=>viewHistory('grandpa'),'h-uncle':()=>viewHistory('uncle'),slate:viewSlate,picks:viewPicks,spreads:viewSpreads,tg:viewTg,slip:viewSlip};
-const TABS=[['week','Week'],['h-grandpa',"Grandpa's group"],['h-uncle',"N'Namdi's group"],['slate','Schedule'],['picks','Pick helper'],['spreads','Spreads'],['tg','Thanksgiving'],['slip','Bet slip']];
+const TABS=[['week','Week'],['h-grandpa',"Grandpa's group"],['h-uncle',"N'Namdi's group"],['slate','Schedule'],['picks','Pick helper'],['spreads','Spreads'],['slip','Bet slip']];
 function render(){
   $('#tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${UI.tab===k?'on':''}" data-a="tab" data-t="${k}">${l}</button>`).join('');
   watchSlips();
