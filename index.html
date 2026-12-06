@@ -254,18 +254,40 @@ function slipPhotos(gid){
 }
 function setSync(s){
   const el=$('#sync');if(!el)return;
-  const m={saving:['Saving…',''],ok:['● Synced with family','ok'],err:['Sync problem, saved on this device','bad'],ro:['View only','']}[s];
+  const m={saving:['Saving…',''],ok:['● Synced with family','ok'],err:['Sync problem, saved on this device','bad'],ro:['View only',''],conn:['Connecting…','']}[s];
   el.textContent=m?m[0]:'';el.className='sync '+(m?m[1]:'');
 }
 function localSave(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+/* Saving is only allowed once this page has received the shared data (READY), and a save only goes through if
+   nobody else saved since (BASE_REV still matches). Each save also keeps a copy of what it replaced in
+   family/bk* and family/day* so a bad save can be rolled back. */
+let READY=false,BASE_REV=0;
 function save(){
   try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){if(!DOC)toast('Could not save to this browser')}
-  if(DOC&&!READONLY){clearTimeout(pushT);setSync('saving');pushT=setTimeout(push,500)}
+  if(DOC&&!READONLY&&READY){clearTimeout(pushT);setSync('saving');pushT=setTimeout(push,500)}
 }
+function applyRemote(d){try{S=JSON.parse(d.json);fixNames();localSave();render()}catch(e){}}
 async function push(){
-  myRev=Date.now();
-  try{await DOC.set({json:JSON.stringify(S),rev:myRev});setSync('ok')}
-  catch(e){setSync('err');if(e&&e.code==='invalid_argument'){READONLY=true;setSync('ro');toast('You have view-only access to this page')}}
+  const rev=Date.now(),json=JSON.stringify(S);
+  try{
+    if(DBH.runTransaction){
+      const out=await DBH.runTransaction(async tx=>{
+        const cur=await tx.get(DOC);
+        if(cur.exists&&cur.data().rev!==BASE_REV)return {conflict:cur.data()};
+        if(cur.exists&&cur.data().json){
+          const old={json:cur.data().json,rev:cur.data().rev,at:Date.now()};
+          tx.set(DBH.doc('family/bk'+(Math.floor(rev/600000)%24)),old);
+          tx.set(DBH.doc('family/day'+(Math.floor(rev/86400000)%14)),old);
+        }
+        tx.set(DOC,{json,rev});
+        return {ok:true};
+      });
+      if(out.conflict){applyRemote(out.conflict);BASE_REV=out.conflict.rev;setSync('ok');toast('Someone else just saved a change, so this page refreshed. Please redo your last edit.');return}
+    }else{
+      await DOC.set({json,rev});
+    }
+    myRev=rev;BASE_REV=rev;setSync('ok');
+  }catch(e){setSync('err');if(e&&e.code==='invalid_argument'){READONLY=true;setSync('ro');toast('You have view-only access to this page')}}
 }
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
 /* The same code runs two ways: as a claude.ai artifact (its built-in db) or as a normal website (Firestore, set up in config.js). */
@@ -288,16 +310,19 @@ async function initSync(){
 }
 function startSync(db){
   DBH=db;DOC=db.doc('family/state');render();
-  if(READONLY)setSync('ro');
+  if(READONLY)setSync('ro');else setSync('conn');
   DOC.onSnapshot(snap=>{
     if(!snap.exists){
       if(snap.metadata&&snap.metadata.fromCache)return;
-      if(!seeded&&!READONLY){seeded=true;push()}
+      /* the shared data really is empty, so this is the only time this page may write its own starting data */
+      if(!seeded&&!READONLY){seeded=true;READY=true;BASE_REV=0;push()}
       return;
     }
     const d=snap.data();
-    if(!d||d.rev===myRev)return;
-    try{S=JSON.parse(d.json);fixNames();localSave();render();if(!READONLY)setSync('ok')}catch(e){}
+    if(!d)return;
+    READY=true;BASE_REV=d.rev;
+    if(d.rev===myRev){if(!READONLY)setSync('ok');return}
+    applyRemote(d);if(!READONLY)setSync('ok');
   },()=>setSync('err'));
 }
 const PK_DEFAULT={group:'grandpa',stake:30,onlySafe:false,min3:90,max3:200,min4:90,max4:200,min5:90,max5:200};
@@ -437,6 +462,7 @@ function askConfirm(msg,fn){
 }
 function guard(fn){
   if(READONLY){toast('You have view-only access to this page');return}
+  if(DBH&&!READY){toast('Still connecting to the shared data. Give it a few seconds and try again.');return}
   if(authed())return fn();
   showModal(`<h2>Passcode</h2><p class="mute">Enter the family passcode to make changes. It's remembered on this device.</p>
   <form id="pf"><input type="password" id="pc" placeholder="Passcode" autocomplete="off" style="width:100%;margin:8px 0 12px" autofocus>
@@ -481,7 +507,7 @@ function parlayCard(p,i,g){
   const pay=pPayout(p);
   let body='';
   if(legacy){
-    body=`<div class="note small">${p.tg?'Thanksgiving Day ticket placed at the casino. The picks weren\'t entered here, only the result.':`Imported from the sheet${p.legacy&&p.legacy.bet?` · ${p.legacy.won==null?'?':p.legacy.won} of ${p.legacy.bet} games hit`:''}. Picks weren't tracked then. Set the result below.`}</div>
+    body=`<div class="note small">${p.tg?'Thanksgiving Day ticket placed at the casino. The picks weren\'t entered here, only the result.':p.legacy?`Imported from the sheet${p.legacy.bet?` · ${p.legacy.won==null?'?':p.legacy.won} of ${p.legacy.bet} games hit`:''}. Picks weren't tracked then. Set the result below.`:'This parlay has no picks yet. Tap + Add leg to choose games, or build one in the Pick helper. You can delete it below if you don\'t need it.'}</div>
     <div class="row"><button class="btn sm ${st==='won'?'primary':''}" data-a="setManual" data-p="${p.id}" data-v="won">Won</button>
     <button class="btn sm ${st==='lost'?'primary':''}" data-a="setManual" data-p="${p.id}" data-v="lost">Lost</button>
     <button class="btn sm" data-a="setManual" data-p="${p.id}" data-v="">Open</button>
@@ -745,6 +771,9 @@ function render(){
   $('#tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${UI.tab===k?'on':''}" data-a="tab" data-t="${k}">${l}</button>`).join('');
   watchSlips();
   const y=window.scrollY;$('#app').innerHTML=(VIEWS[UI.tab]||viewWeek)();window.scrollTo(0,y);
+  /* keep the selected week in view: the week bar scrolls sideways, so later weeks sit off-screen */
+  const bar=document.querySelector('.chips'),on=bar&&bar.querySelector('.chip.on');
+  if(on)bar.scrollLeft+=on.getBoundingClientRect().left-bar.getBoundingClientRect().left-(bar.clientWidth-on.offsetWidth)/2;
 }
 
 /* ============ effects ============ */
