@@ -39,6 +39,7 @@ header,main{position:relative;z-index:1}
 .propleg.won{border-color:var(--green);background:#17401f}.propleg.lost{border-color:var(--red);background:#41131b}
 .prop{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.prop:last-child{border:0}.prop>.grow{flex:1 1 100%}
 .pbtn{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-weight:700;font-size:14px;white-space:nowrap}
+.srleg{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;background:var(--bg2)}
 .rungs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .pbtn.on{background:var(--green);color:var(--bg);border-color:var(--green)}
 .flag12{flex:0 0 auto;height:36px;width:auto;border-radius:3px;box-shadow:0 2px 8px #0008;align-self:flex-start}
@@ -248,7 +249,7 @@ async function uploadSlip(file,gid){
 function slipPhotos(gid){
   if(!DBH)return `<h3>Bet slip photo</h3><div class="note small">Photo upload works on the shared page.</div>`;
   const mine=SLIPS.filter(s=>s.group===gid).sort((a,b)=>a.ts-b.ts);
-  return `<h3>Bet slip photo</h3>${mine.length?`<div class="thumbs">${mine.map(s=>`<div class="thumb"><img src="${s.img}" data-a="viewSlip" data-id="${s.id}" alt="Bet slip photo"><button class="btn sm danger" data-a="delSlip" data-id="${s.id}">Delete</button></div>`).join('')}</div>`:`<div class="small mute">Nothing uploaded for ${WK[UI.week].l} yet.</div>`}
+  return `<h3>Bet slip photo</h3>${mine.length?`<div class="thumbs">${mine.map(s=>`<div class="thumb"><img src="${s.img}" data-a="viewSlip" data-id="${s.id}" alt="Bet slip photo"><button class="btn sm primary" data-a="readSlip" data-id="${s.id}">Read slip</button><button class="btn sm danger" data-a="delSlip" data-id="${s.id}">Delete</button></div>`).join('')}</div>`:`<div class="small mute">Nothing uploaded for ${WK[UI.week].l} yet.</div>`}
   <div class="row" style="margin-top:8px"><label class="btn primary" for="slipin-${gid}">Upload slip photo</label><input type="file" accept="image/*" id="slipin-${gid}" data-c="slipFile" data-g="${gid}" hidden>
   <span class="small mute grow">Skip typing the picks. Upload the slip and send it to Claude to fill them in.</span></div>`;
 }
@@ -533,7 +534,7 @@ function overlapBanner(){
   return msgs.length?`<div class="warn"><b>Overlap this week:</b> ${msgs.map(esc).join(' · ')}</div>`:'';
 }
 function viewWeek(){
-  let h=weekBar()+overlapBanner();
+  let h=weekBar()+`<div class="row" style="justify-content:flex-end;margin:0 0 4px"><button class="btn sm" data-a="gradeWeek">Update results from final scores</button></div>`+overlapBanner();
   const hist={};
   S.groups.forEach(g=>{hist[g.id]=history(g.id).find(r=>r.key===gkey())});
   h+=S.groups.map(g=>{
@@ -752,6 +753,209 @@ function viewTg(){
    </div>${mk.yes?'':`<label class="row small" style="margin-top:10px"><input type="checkbox" data-u="pf.plus" ${pf.plus?'checked':''}> The board shows "X+" buttons (280+, 290+ ...), so there is no Under</label>`}<div class="row" style="margin-top:10px"><button class="btn primary" data-a="addProp">Add prop</button></div></div>`:`<div class="card empty">No games loaded for this week yet.</div>`;
   return weekBar()+`<div class="note small">Thanksgiving picks for you and your dad. Lines come from the Caesars board at Muckleshoot, so you enter them here, then tap to build the ticket. Anyone with the page open sees the same ticket.</div>${ticket}${board}${form}`;
 }
+/* ---- Read slip: text recognition runs inside this browser, the photo is never sent to anyone ---- */
+const SLIP_ALIASES=[['CARDINALS','ari'],['FALCONS','atl'],['RAVENS','bal'],['BILLS','buf'],['PANTHERS','car'],['BEARS','chi'],['BENGALS','cin'],['BROWNS','cle'],['COWBOYS','dal'],['BRONCOS','den'],['LIONS','det'],['PACKERS','gb'],['TEXANS','hou'],['COLTS','ind'],['JAGUARS','jax'],['JAGS','jax'],['CHIEFS','kc'],['RAIDERS','lv'],['CHARGERS','lac'],['RAMS','lar'],['DOLPHINS','mia'],['VIKINGS','min'],['PATRIOTS','ne'],['PATS','ne'],['SAINTS','no'],['GIANTS','nyg'],['JETS','nyj'],['EAGLES','phi'],['STEELERS','pit'],['49ERS','sf'],['NINERS','sf'],['SEAHAWKS','sea'],['BUCCANEERS','tb'],['BUCCS','tb'],['BUCS','tb'],['TITANS','ten'],['COMMANDERS','wsh']];
+function lev(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+function matchTeamName(s){
+  s=String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(!s)return null;
+  let best=null,bd=9;
+  for(const [al,ab] of SLIP_ALIASES){const d=lev(s,al);if(d<bd){bd=d;best=ab}}
+  const len=s.length;return bd===0||(len>=5&&bd<=2)||(len>=4&&bd<=1)?best:null;
+}
+function parsePickLine(line,ctx){
+  const l=line.replace(/^[\s\[\(|\]\)]*\d{2,4}\s*[\]\)\|]*\s*/,'').trim();
+  if(!l)return null;
+  if(/\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\b/i.test(l)&&/20\d\d/.test(l))return null;
+  if(/TICKET|COLLECT|PARLAY|BET\(|FOOTBALL/i.test(l))return null;
+  const toks=l.split(/\s+/),nameToks=[];let i=0;
+  while(i<toks.length&&!/^[+-]?\d+(\.\d)?([+-]\d+)?$/.test(toks[i])){nameToks.push(toks[i]);i++}
+  if(!nameToks.length)return null;
+  const nm=nameToks.join(' ');
+  let pick=matchTeamName(nm)||matchTeamName(nameToks[0]);
+  if(!pick&&ctx){ /* the name is smudged: choose whichever team in this matchup it looks most like */
+    const key=nm.toUpperCase().replace(/[^A-Z0-9]/g,'');let best=null,bd=99;
+    for(const t of [ctx.a,ctx.h])for(const [al,ab] of SLIP_ALIASES)if(ab===t){const d=lev(key,al);if(d<bd){bd=d;best=t}}
+    if(bd<=4)pick=best;
+  }
+  if(!pick)return null;
+  const rest=toks.slice(i).join(' ');
+  const nums=[...rest.matchAll(/([+-]?)(\d+(?:\.\d)?)/g)].map(m=>({sign:m[1],val:parseFloat(m[2])}));
+  if(!nums.length)return null;
+  let line_=null,price=null;
+  if(nums.length>=2&&nums[0].val<=30&&nums[1].val>=100){line_=(nums[0].sign==='+'?1:-1)*nums[0].val;price=nums[1]}
+  else price=nums[nums.length-1];
+  if(!price||price.val<100||price.val>1600)return null;
+  return {pick,line:line_,odds:(price.sign==='+'?1:-1)*price.val,unsigned:price.sign===''};
+}
+function parseSlipText(raw){
+  const t=raw.toUpperCase().replace(/(\d)\s*(?:%\s*2?|½|1\/2)/g,'$1.5').replace(/[–—~]/g,'-');
+  const lines=t.split(/\n/).map(x=>x.trim()).filter(Boolean);
+  const money=re=>{const m=t.match(re);return m?parseFloat(m[1].replace(/,/g,'')):null};
+  let stake=money(/TICKET\s*COST\D{0,8}\$?\s*([\d,]+\.\d\d)/)??money(/BET\(?S?\)?\s*@\s*\$?\s*([\d,]+\.\d\d)/);
+  let toWin=money(/TO\s*WIN\D{0,8}\$?\s*([\d,]+\.\d\d)/),collect=money(/COLLECT\D{0,8}\$?\s*([\d,]+\.\d\d)/);
+  /* the labels are often scrambled, but cost + to-win = to-collect only works for one set of three amounts */
+  const amts=[...t.matchAll(/(\d{1,3}(?:,\d{3})*\.\d\d)/g)].map(m=>parseFloat(m[1].replace(/,/g,'')));
+  tri:for(let k=amts.length-1;k>=2;k--)for(let j=k-1;j>=1;j--)for(let i=j-1;i>=0;i--){
+    if(amts[k]>amts[j]&&amts[i]>0&&Math.abs(amts[i]+amts[j]-amts[k])<0.015){stake=amts[i];toWin=amts[j];collect=amts[k];break tri}}
+  const legs=[];let ctx=null,age=99;
+  for(const ln of lines){
+    const mm=ln.match(/^([A-Z0-9][A-Z0-9 .'&]*?)\s*-\s*([A-Z0-9][A-Z0-9 .'&]*)$/);
+    if(mm){const a=matchTeamName(mm[1]),h=matchTeamName(mm[2]);if(a&&h&&a!==h){ctx={a,h};age=0;continue}}
+    age++;
+    const pl=parsePickLine(ln,age<=3?ctx:null);if(!pl)continue;
+    const inCtx=!!ctx&&age<=3&&(pl.pick===ctx.a||pl.pick===ctx.h);
+    legs.push({pick:pl.pick,opp:inCtx?(pl.pick===ctx.h?ctx.a:ctx.h):'',pickHome:inCtx?pl.pick===ctx.h:false,line:pl.line,odds:pl.odds,unsigned:pl.unsigned});
+    if(inCtx)ctx=null;
+  }
+  const ex=t.match(/PARLAY\s*\(\s*(\d+)\s*TEAMS?/);
+  const p={stake,collect,toWin,legs,stakeGuess:false,expect:ex?parseInt(ex[1]):null};
+  if(p.stake==null&&legs.length){p.stake=(collect!=null&&toWin!=null&&collect>toWin)?r2(collect-toWin):30;p.stakeGuess=true}
+  /* a payout can never be smaller than the stake, so a number that low is really the "to win" amount */
+  if(p.collect!=null&&p.stake!=null&&(p.collect<p.stake||(toWin!=null&&Math.abs(p.collect-toWin)<0.01)))p.collect=r2(p.collect+p.stake);
+  resolveSigns(p);
+  return p;
+}
+/* the slip prints its own payout. Use it to repair a dropped + or -, and to catch "to win" being read as "to collect" */
+function resolveSigns(p){
+  const {legs,stake}=p;if(!legs.length||stake==null)return;
+  const targets=[p.collect,p.toWin!=null?r2(stake+p.toWin):null,p.collect!=null?r2(p.collect+stake):null].filter(x=>x!=null&&isFinite(x));
+  if(!targets.length)return;
+  const idx=legs.map((l,i)=>l.unsigned?i:-1).filter(i=>i>=0);
+  if(idx.length>8)return;
+  let found=null;
+  for(let mask=0;mask<(1<<idx.length)&&!found;mask++){
+    const odds=legs.map(l=>l.odds);
+    idx.forEach((li,b)=>{const v=Math.abs(legs[li].odds);odds[li]=(mask>>b&1)?v:-v});
+    const pay=stake*odds.reduce((a,o)=>a*dec(o),1);
+    const hit=targets.find(tg=>Math.abs(pay-tg)<=0.06);
+    if(hit!=null)found={odds,target:hit};
+  }
+  if(found){legs.forEach((l,i)=>{l.odds=found.odds[i];l.unsigned=false});p.collect=found.target}
+  else idx.forEach(i=>{legs[i].odds=-Math.abs(legs[i].odds);legs[i].unsigned=false});
+}
+const SCHED_CACHE={};
+async function getWeekSchedule(season,week){
+  const m=/^w(\d+)$/.exec(week);if(season!=='2026-27'||!m)return {};
+  if(SCHED_CACHE[week])return SCHED_CACHE[week];
+  try{
+    const j=await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?seasontype=2&week=${m[1]}&dates=2026`)).json();
+    const map={};const ab=x=>{const a=x.team.abbreviation.toLowerCase();return a==='was'?'wsh':a};
+    for(const e of j.events){const c=e.competitions[0],aw=ab(c.competitors.find(x=>x.homeAway==='away')),hm=ab(c.competitors.find(x=>x.homeAway==='home'));map[aw]={away:aw,home:hm};map[hm]={away:aw,home:hm}}
+    return SCHED_CACHE[week]=map;
+  }catch(e){return {}}
+}
+function slipCalc(sr){
+  const legs=sr.legs.filter(l=>l.pick&&l.opp&&Number(l.odds));
+  const stake=parseFloat(sr.stake),collect=parseFloat(sr.collect);
+  const complete=sr.legs.length>0&&legs.length===sr.legs.length&&stake>0;
+  const calc=complete?stake*legs.reduce((a,l)=>a*dec(+l.odds),1):null;
+  return {complete,calc,ok:complete&&collect>0&&Math.abs(calc-collect)<=0.06};
+}
+function slipScore(p){const c=slipCalc({legs:p.legs,stake:p.stake,collect:p.collect});return (c.ok?1000:0)+p.legs.length*10+(p.legs.filter(l=>l.pick).length)+(p.stake!=null?1:0)+(p.collect!=null?1:0)}
+function prepSlip(src){return new Promise(res=>{const im=new Image();im.onload=()=>{
+  const sc=Math.max(1,1600/im.width),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);
+  const x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);
+  const d=x.getImageData(0,0,c.width,c.height),p=d.data,hist=new Uint32Array(256);
+  for(let i=0;i<p.length;i+=4){const g=Math.round(.299*p[i]+.587*p[i+1]+.114*p[i+2]);p[i]=p[i+1]=p[i+2]=g;hist[g]++}
+  const tot=c.width*c.height;let lo=0,hi=255,cum=0;
+  for(let i=0;i<256;i++){cum+=hist[i];if(cum>tot*.03){lo=i;break}}cum=0;
+  for(let i=255;i>=0;i--){cum+=hist[i];if(cum>tot*.30){hi=i;break}}
+  const rng=Math.max(30,hi-lo);
+  for(let i=0;i<p.length;i+=4){let v=(p[i]-lo)*255/rng;v=v<0?0:v>255?255:v;p[i]=p[i+1]=p[i+2]=v}
+  x.putImageData(d,0,0);res(c)};im.onerror=()=>res(null);im.src=src})}
+let SR=null;
+function srEdit(el){
+  const f=el.dataset.f,v=el.value;
+  if(el.dataset.i!==undefined){const l=SR.legs[+el.dataset.i];
+    if(f==='pickHome')l.pickHome=v==='1';else if(f==='line')l.line=v===''?null:parseFloat(v);else if(f==='odds'){l.odds=parseFloat(v)||'';l.unsigned=false}else l[f]=v;
+    /* choosing the pick fills in the opponent and home/away from the week's real schedule */
+    if(f==='pick'){const g=(SCHED_CACHE[SR.week]||{})[v];if(g){l.opp=g.away===v?g.home:g.away;l.pickHome=g.home===v}srShow();return}}
+  else SR[f]=v;
+  const m=$('#srmath');if(m)m.innerHTML=srMathHtml();
+}
+const TEAM_OPTS=()=>Object.keys(TEAMS).sort((a,b)=>tname(a).localeCompare(tname(b)));
+function srLegHtml(l,i){
+  const opts=sel=>`<option value="">Pick…</option>`+TEAM_OPTS().map(t=>`<option value="${t}" ${t===sel?'selected':''}>${tname(t)}</option>`).join('');
+  return `<div class="srleg"><div class="grid2">
+   <label class="field">Pick<select data-sr="1" data-i="${i}" data-f="pick">${opts(l.pick)}</select></label>
+   <label class="field">Playing<select data-sr="1" data-i="${i}" data-f="opp">${opts(l.opp)}</select></label>
+   <label class="field">Pick is the<select data-sr="1" data-i="${i}" data-f="pickHome"><option value="0" ${l.pickHome?'':'selected'}>road team (away)</option><option value="1" ${l.pickHome?'selected':''}>home team</option></select></label>
+   <label class="field">Spread (blank if none)<input type="number" step="0.5" data-sr="1" data-i="${i}" data-f="line" value="${l.line==null?'':l.line}"></label>
+   <label class="field">Odds<input type="number" step="1" data-sr="1" data-i="${i}" data-f="odds" value="${l.odds||''}"></label>
+   <div class="field"><span>&nbsp;</span><button class="btn sm danger" data-a="srRmLeg" data-i="${i}">Remove leg</button></div></div></div>`;
+}
+function srDup(){
+  if(!SR)return false;
+  const mine=SR.legs.map(l=>l.pick).filter(Boolean).sort().join(',');if(!mine)return false;
+  return S.parlays.some(p=>p.season===SR.season&&p.week===SR.week&&p.group===SR.group&&!p.tg&&p.legs.length&&p.legs.filter(l=>!isProp(l)).map(l=>l.pick).sort().join(',')===mine);
+}
+function srMathHtml(){
+  const c=slipCalc(SR),collect=parseFloat(SR.collect);
+  if(!c.complete)return `<div class="warn">Fill in every pick, opponent, odds and the ticket cost, then I can check the payout.</div>`;
+  if(c.ok)return `<div class="note" style="border-color:var(--green)"><b class="pos">Checks out.</b> These odds on ${money(parseFloat(SR.stake))} pay ${money(c.calc)}, which is what the slip says.</div>`;
+  return `<div class="warn"><b>These numbers don't match the slip.</b> The odds work out to ${money(c.calc)}${collect>0?` but the slip says ${money(collect)}`:''}. Compare each pick's odds with the photo and fix the ones that are off.</div>`;
+}
+function srHtml(){
+  const g=grp(SR.group);
+  const legs=SR.legs.map(srLegHtml).join('');
+  return `<h2>Read slip</h2><div class="small mute">${WK[SR.week].l} · ${esc(g.name)} · ${SR.season}</div>
+  <img src="${SR.img}" alt="Slip photo" style="width:100%;max-height:200px;object-fit:contain;border-radius:10px;margin:8px 0;background:#000">
+  ${SR.busy?`<div class="note">${esc(SR.msg||'Reading the photo…')}</div>`:`${SR.msg?`<div class="note">${esc(SR.msg)}</div>`:''}
+  <div class="grid2"><label class="field">Ticket cost ($)<input type="number" step="0.01" data-sr="1" data-f="stake" value="${SR.stake??''}"></label>
+  <label class="field">To collect ($)<input type="number" step="0.01" data-sr="1" data-f="collect" value="${SR.collect??''}"></label></div>
+  ${legs||'<div class="empty">I couldn\'t pick out any games. Add them below.</div>'}
+  <button class="btn sm" data-a="srAddLeg" style="margin-top:6px">+ Add a pick</button>
+  <div id="srmath" style="margin-top:10px">${srMathHtml()}</div>
+  ${srDup()?`<div class="warn">A parlay with these same picks is already in ${WK[SR.week].l} for this group.</div>`:''}
+  <div class="small mute" style="margin:8px 0">Games that are already final will be marked won or lost from the final scores. The parlay pays out the slip's "to collect" amount.</div>
+  <div class="row"><button class="btn primary grow" id="sradd" data-a="srAdd">Add parlay to ${WK[SR.week].l}</button><button class="btn" data-a="close">Cancel</button></div>`}`;
+}
+function srShow(){showModal(srHtml())}
+async function readSlipPhoto(d){
+  const s=SLIPS.find(x=>x.id===d.id);if(!s)return;
+  SR={id:s.id,season:s.season,week:s.week,group:s.group,img:s.img,legs:[],stake:'',collect:'',busy:true,msg:'Loading the slip reader (first time takes a few seconds)…'};srShow();
+  try{
+    if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    if(!window.__tw)window.__tw=await Tesseract.createWorker('eng');
+    SR.msg='Reading the photo…';srShow();
+    const sch=await getWeekSchedule(s.season,s.week);
+    const fill=p=>{p.legs.forEach(l=>{const g=sch[l.pick];if(l.pick&&!l.opp&&g){l.opp=g.away===l.pick?g.home:g.away;l.pickHome=g.home===l.pick}});return p};
+    const r1=await window.__tw.recognize(s.img);let best=fill(parseSlipText(r1.data.text));
+    if(!slipCalc({legs:best.legs,stake:best.stake,collect:best.collect}).ok){
+      const cv=await prepSlip(s.img);
+      if(cv){const r2=await window.__tw.recognize(cv);const p2=fill(parseSlipText(r2.data.text));if(slipScore(p2)>slipScore(best))best=p2}
+    }
+    SR.stake=best.stake??'';SR.collect=best.collect??'';SR.legs=best.legs;
+    let note='';const nRead=best.legs.length;
+    /* one pick missing: the payout tells us what its odds must be, so only the team is left to choose */
+    if(best.expect&&nRead===best.expect-1&&best.legs.every(l=>l.pick&&Number(l.odds))&&best.stake>0&&best.collect>0){
+      const known=best.legs.reduce((a,l)=>a*dec(+l.odds),1),need=best.collect/(best.stake*known);
+      if(need>1.01&&need<30){SR.legs=best.legs.concat([{pick:'',opp:'',pickHome:false,line:null,odds:toAm(need)}]);
+        note=` The slip has ${best.expect} picks but I only read ${nRead}. I added a row for the missing one with the odds the payout requires. Choose its team.`}
+    }else if(best.expect&&nRead!==best.expect){note=` The slip has ${best.expect} picks but I read ${nRead}. Add or fix the rest below.`}
+    SR.msg=best.legs.length?('Here is what I read. Check it against the photo, then add it.'+(best.stakeGuess?' I could not read the ticket cost, so I assumed $30.':'')+note):'';
+  }catch(e){SR.msg='The slip reader could not start (it needs an internet connection). You can still type the picks in below.'}
+  SR.busy=false;srShow();
+}
+/* final scores come from ESPN; a leg is only marked when its game is over */
+async function gradeWeek(season,week){
+  const m=/^w(\d+)$/.exec(week);
+  if(season!=='2026-27'||!m)return {n:0,note:'Scores are only available for the 2026-27 regular season weeks.'};
+  const r=await fetch(`https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?seasontype=2&week=${m[1]}&dates=2026`);
+  const j=await r.json(),fin={};
+  const ab=x=>{const a=x.team.abbreviation.toLowerCase();return a==='was'?'wsh':a};
+  for(const e of j.events){const c=e.competitions[0];if(c.status.type.state!=='post')continue;
+    const aw=c.competitors.find(x=>x.homeAway==='away'),hm=c.competitors.find(x=>x.homeAway==='home');fin[ab(aw)+'@'+ab(hm)]={a:+aw.score,h:+hm.score}}
+  let n=0,pushes=0;
+  S.parlays.filter(p=>p.season===season&&p.week===week&&!p.manual).forEach(p=>p.legs.forEach(l=>{
+    if(l.winner||isProp(l))return;const f=fin[l.away+'@'+l.home];if(!f)return;
+    let w=null;
+    if(isSp(l)){const d=f.a+l.awayLine-f.h;if(d>0)w=l.away;else if(d<0)w=l.home;else pushes++}
+    else if(f.a>f.h)w=l.away;else if(f.a<f.h)w=l.home;
+    if(w){l.winner=w;n++}}));
+  return {n,pushes};
+}
+
 function slipText(g,ps){
   return `${g.name} · ${WK[UI.week].l} ${UI.season}\n`+ps.map((p,i)=>`\nParlay ${i+1}\n`+p.legs.map(l=>`  ${legDesc(l)} (${legWhere(l)})`).join('\n')+`\n  Wager ${money(stakeTotal(p))} · ${fmtML(toAm(pDec(p)))} · To collect ${money(pPayout(p))}`).join('\n');
 }
@@ -812,7 +1016,7 @@ function celebrate(p,kind){
 
 /* ============ actions ============ */
 const findP=id=>S.parlays.find(p=>p.id===id);
-const OPEN=new Set(['viewSlip','close','tab','setWeek','goWeek','pkGroup','slipGroup','settings','copySlip','copySlateText','openAddLeg','exportData']);
+const OPEN=new Set(['readSlip','srAddLeg','srRmLeg','viewSlip','close','tab','setWeek','goWeek','pkGroup','slipGroup','settings','copySlip','copySlateText','openAddLeg','exportData']);
 const A={
   close(){closeModal()},
   viewSlip(d){const s=SLIPS.find(x=>x.id===d.id);if(s)showModal(`<img src="${s.img}" alt="Bet slip photo" style="width:100%;border-radius:10px"><button class="btn" style="width:100%;margin-top:12px" data-a="close">Close</button>`)},
@@ -850,6 +1054,31 @@ const A={
     (S.games[gkey()]=S.games[gkey()]||[]).push({id:uid(),away:a,home:h,awayML:am,homeML:hm,flag:null});commit();
   },
   delGame(d){S.games[gkey()]=gamesFor().filter(g=>g.id!==d.g);commit()},
+  readSlip(d){readSlipPhoto(d)},
+  srAddLeg(){SR.legs.push({pick:'',opp:'',pickHome:false,line:null,odds:''});srShow()},
+  srRmLeg(d){SR.legs.splice(+d.i,1);srShow()},
+  srAdd(){
+    const c=slipCalc(SR);if(!c.complete)return toast('Fill in every pick, opponent, odds and the ticket cost first.');
+    const g=grp(SR.group),tot=parseFloat(SR.stake),each=r2(tot/g.members.length),stakes={};g.members.forEach(m=>stakes[m]=each);
+    const estOpp=o=>toAm(1/(1-Math.min(.97,imp(o)*.97)));
+    const legs=SR.legs.map(l=>{
+      const home=!!l.pickHome,away=home?l.opp:l.pick,hm=home?l.pick:l.opp,odds=+l.odds;
+      if(l.line!=null&&l.line!==''){const line=+l.line;return {id:uid(),type:'spread',away,home:hm,awayML:-110,homeML:-110,awayLine:home?-line:line,awaySpOdds:home?-110:odds,homeSpOdds:home?odds:-110,pick:l.pick,odds,winner:null}}
+      const opp=estOpp(odds);return {id:uid(),away,home:hm,awayML:home?opp:odds,homeML:home?odds:opp,pick:l.pick,odds,winner:null}});
+    const collect=parseFloat(SR.collect),sr=SR;
+    S.parlays.push({id:uid(),season:sr.season,week:sr.week,group:sr.group,stakes,legs,manual:null,payoutOverride:collect>0?collect:null,note:'Entered from the casino slip photo',slipId:sr.id});
+    SR=null;closeModal();commit();
+    gradeWeek(sr.season,sr.week).then(r=>{if(r.n){commit();toast('Parlay added, and '+r.n+' game result'+(r.n>1?'s':'')+' filled in from the final scores.')}else toast('Parlay added. No final scores to fill in yet.')}).catch(()=>toast('Parlay added. I could not reach the score service, so tap "Update results" later.'));
+  },
+  async gradeWeek(){
+    toast('Checking final scores…');
+    try{
+      const before=new Map(S.parlays.map(p=>[p.id,pStatus(p)])),r=await gradeWeek(UI.season,UI.week);
+      if(r.n){commit();const ch=S.parlays.filter(p=>before.get(p.id)!==pStatus(p)&&pStatus(p)!=='pending');
+        toast(r.n+' result'+(r.n>1?'s':'')+' updated'+(r.pushes?' ('+r.pushes+' push, left open)':''));if(ch.length)celebrate(ch[0],pStatus(ch[0]))}
+      else toast(r.note||(r.pushes?'A spread landed exactly on the line (a push). Remove that leg by hand.':'No new final scores to record.'));
+    }catch(e){toast('Could not reach the score service. Try again in a moment.')}
+  },
   addProp(){
     const pf=UI.pf,g=tgGames().find(x=>gameKey(x)===pf.game),mk=MK[pf.market];
     const name=($('#pfName')&&$('#pfName').value.trim())||pf.player;
@@ -944,6 +1173,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const el=e.target,d=Object.assign({},el.dataset);d.value=el.value;
+  if(el.dataset.sr!==undefined&&SR){srEdit(el);return}
   if(el.dataset.u){
     const u=el.dataset.u;
     if(u==='season'){UI.season=el.value;saveUI();render();return}
